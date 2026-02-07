@@ -1,65 +1,167 @@
-import Image from "next/image";
+"use client"
 
-export default function Home() {
+import { useEffect, useState } from "react"
+import holdings from "./portfolio_clean.json"
+
+type Holding = {
+  symbol: string
+  name: string
+  sector: string
+  purchasePrice: number
+  quantity: number
+}
+
+export default function Page() {
+  const data = holdings as Holding[]
+
+  const [market, setMarket] = useState<Record<string, number | null>>({})
+  const [updated, setUpdated] = useState<Date | null>(null)
+
+  async function fetchMarket() {
+    const symbols = data.map(h => h.symbol)
+
+    const res = await fetch("http://localhost:4000/market", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbols })
+    })
+
+    const json = await res.json()
+    setMarket(json.cmp || {})
+    setUpdated(new Date())
+  }
+
+  useEffect(() => {
+    fetchMarket()
+    const id = setInterval(fetchMarket, 15000)
+    return () => clearInterval(id)
+  }, [])
+
+  const totalInvestment = data.reduce(
+    (s, h) => s + h.purchasePrice * h.quantity,
+    0
+  )
+
+  const totalPresent = data.reduce((s, h) => {
+    const cmp = market[h.symbol]
+    if (!cmp) return s
+    return s + cmp * h.quantity
+  }, 0)
+
+  const totalGain = totalPresent - totalInvestment
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="min-h-screen bg-gray-50 p-8">
+      <h1 className="text-3xl font-bold mb-6">
+        Portfolio Dashboard (Live)
+      </h1>
+
+      {updated && (
+        <p className="text-sm text-gray-500 mb-4">
+          Updated: {updated.toLocaleTimeString()}
+        </p>
+      )}
+
+      {/* summary cards */}
+      <div className="grid grid-cols-3 gap-6 mb-8">
+        <Card title="Investment" value={totalInvestment} />
+        <Card title="Present Value" value={totalPresent} />
+        <Card title="Gain/Loss" value={totalGain} colored />
+      </div>
+
+      {/* table */}
+      <div className="bg-white shadow rounded-lg overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-100">
+            <tr>
+              <Th>Stock</Th>
+              <Th>Qty</Th>
+              <Th>Buy Price</Th>
+              <Th>Investment</Th>
+              <Th>Portfolio %</Th>
+              <Th>CMP</Th>
+              <Th>Present</Th>
+              <Th>Gain/Loss</Th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {data.map(h => {
+              const inv = h.purchasePrice * h.quantity
+              const cmp = market[h.symbol]
+              const present = cmp ? cmp * h.quantity : null
+              const gain = present ? present - inv : null
+              const weight = (inv / totalInvestment) * 100
+
+              return (
+                <tr key={h.symbol} className="border-t">
+                  <Td>{h.name}</Td>
+                  <Td>{h.quantity}</Td>
+                  <Td>{h.purchasePrice}</Td>
+                  <Td>{inv.toFixed(2)}</Td>
+                  <Td>{weight.toFixed(2)}%</Td>
+                  <Td>{cmp ?? "-"}</Td>
+                  <Td>{present?.toFixed(2) ?? "-"}</Td>
+
+                  <Td
+                    className={
+                      gain == null
+                        ? ""
+                        : gain >= 0
+                        ? "text-green-600 font-semibold"
+                        : "text-red-600 font-semibold"
+                    }
+                  >
+                    {gain?.toFixed(2) ?? "-"}
+                  </Td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
-  );
+  )
+}
+
+function Card({
+  title,
+  value,
+  colored
+}: {
+  title: string
+  value: number
+  colored?: boolean
+}) {
+  const color =
+    colored
+      ? value >= 0
+        ? "text-green-600"
+        : "text-red-600"
+      : "text-gray-900"
+
+  return (
+    <div className="bg-white shadow rounded-lg p-6">
+      <h3 className="text-sm text-gray-500">{title}</h3>
+      <p className={`text-2xl font-bold ${color}`}>
+        {value.toFixed(2)}
+      </p>
+    </div>
+  )
+}
+
+function Th({ children }: { children: React.ReactNode }) {
+  return (
+    <th className="text-left px-4 py-3 font-semibold text-gray-700">
+      {children}
+    </th>
+  )
+}
+
+function Td({ children, className="" }: any) {
+  return (
+    <td className={`px-4 py-2 ${className}`}>
+      {children}
+    </td>
+  )
 }
